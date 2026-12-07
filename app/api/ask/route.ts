@@ -28,7 +28,7 @@ export async function POST(request: Request) {
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const response = await ai.models.generateContent({
-      model: 'gemini-3.6-flash',
+      model: 'gemini-3.8-flash',
       contents: `You are a helpful household assistant. Answer the user's question concisely and strictly based on the provided JSON data. Do not invent, infer, or use information that is not present in the JSON data.
 
 User question:

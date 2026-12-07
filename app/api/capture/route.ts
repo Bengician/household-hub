@@ -98,7 +98,7 @@ async function generateWithRetry(
   for (let attempt = 0; attempt < retryDelays.length; attempt += 1) {
     try {
       return await ai.models.generateContent({
-        model: 'gemini-3.5-flash', // Upgraded to 3.5-flash for perfect intent accuracy
+        model: 'gemini-3.8-flash',
         contents,
         config,
       });
@@ -135,7 +135,6 @@ export async function POST(request: Request) {
         systemInstruction,
         responseMimeType: 'application/json',
         responseSchema,
-        temperature: 0.1, // Keeps the model strictly focused on categorization
       },
     );
 
@@ -236,8 +235,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ type: 'mutation', items: mutationItems });
   } catch (error) {
     console.error('Capture request failed:', error);
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Unable to process capture request';
     return NextResponse.json(
-      { error: 'Unable to process capture request' },
+      { error: message },
       { status: 500 },
     );
   }
