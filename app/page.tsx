@@ -9,6 +9,12 @@ import {
 } from "react";
 
 import { supabase } from "../lib/supabase";
+import {
+  playBoardFlip,
+  playCrossOut,
+  playMarkerPop,
+  playScribble,
+} from "../lib/sounds";
 
 const caveat = Caveat({
   subsets: ["latin"],
@@ -123,6 +129,9 @@ export default function Home() {
             .map((item) => item.id),
         );
         setNewItemIds(addedIds);
+        if (addedIds.size > 0) {
+          playScribble();
+        }
         if (animationTimerRef.current) {
           clearTimeout(animationTimerRef.current);
         }
@@ -174,6 +183,7 @@ export default function Home() {
 
       if (responseData.type === "query" && typeof responseData.answer === "string") {
         setQueryResponse(responseData.answer);
+        playBoardFlip();
         setIsFlipped(true);
       } else if (responseData.type === "mutation") {
         const addedItemNames = (responseData.items ?? [])
@@ -195,6 +205,8 @@ export default function Home() {
   }, [loadItems]);
 
   function toggleVoiceInput() {
+    playMarkerPop();
+
     if (isListening) {
       recognitionRef.current?.stop();
       return;
@@ -277,6 +289,7 @@ export default function Home() {
       return;
     }
 
+    playCrossOut();
     setPendingDeletions((pending) => new Set(pending).add(itemId));
     const timer = setTimeout(() => {
       void deleteItem(itemId);
@@ -461,7 +474,10 @@ export default function Home() {
                   <p className={`${caveat.className} text-3xl font-bold text-white/90`}>House answer</p>
                   <button
                     type="button"
-                    onClick={() => setIsFlipped(false)}
+                    onClick={() => {
+                      playBoardFlip();
+                      setIsFlipped(false);
+                    }}
                     className="rounded-lg border border-white/30 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-white/80 transition hover:bg-white/10"
                   >
                     Back to board
