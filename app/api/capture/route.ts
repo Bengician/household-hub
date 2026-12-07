@@ -76,6 +76,9 @@ Output: {"items": [{"action": "remove", "category": "groceries", "item_name": "m
 Input: "Make a grocery list"
 Output: {"items": [{"action": "extract", "category": "groceries", "item_name": "all"}]}
 
+Input: "What is needed from the hardware store?"
+Output: {"items": [{"action": "extract", "category": "hardware_home", "item_name": "all"}]}
+
 Input: "I put the spare keys in the garage"
 Output: {"items": [{"action": "add", "category": "storage_log", "item_name": "spare keys", "location": "garage"}]}
 
@@ -202,8 +205,27 @@ export async function POST(request: Request) {
         ${JSON.stringify(contextData)}`,
       );
 
+      const listCategories = Array.from(
+        new Set(
+          extractItems
+            .filter((item) => item.category !== 'storage_log')
+            .map((item) => item.category),
+        ),
+      );
+      const title =
+        listCategories.length > 1
+          ? 'Shopping List'
+          : listCategories[0] === 'groceries'
+            ? 'Grocery List'
+            : listCategories[0] === 'hardware_home'
+              ? 'Home & Tools List'
+              : 'Action Items';
+
       return NextResponse.json({
         type: 'query',
+        mode: listCategories.length > 0 ? 'list' : 'answer',
+        categories: listCategories,
+        title: listCategories.length > 0 ? title : 'House answer',
         answer: queryResponse.text?.trim() ?? '',
       });
     }

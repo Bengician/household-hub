@@ -39,6 +39,15 @@ type MutationResponseItem = {
   item_name?: unknown;
 };
 
+function isCategory(value: unknown): value is Category {
+  return (
+    value === "groceries" ||
+    value === "hardware_home" ||
+    value === "storage_log" ||
+    value === "action_items"
+  );
+}
+
 type SpeechRecognitionEvent = Event & {
   results: { [index: number]: { [index: number]: { transcript: string } } };
 };
@@ -81,6 +90,9 @@ export default function Home() {
   const [processingTranscript, setProcessingTranscript] = useState("");
   const [isFlipped, setIsFlipped] = useState(false);
   const [queryResponse, setQueryResponse] = useState("");
+  const [backListCategories, setBackListCategories] = useState<Category[]>([]);
+  const [backListTitle, setBackListTitle] = useState("House answer");
+  const [backNewItemText, setBackNewItemText] = useState("");
   const [newItemIds, setNewItemIds] = useState<Set<string>>(() => new Set());
   const [pendingDeletions, setPendingDeletions] = useState<Set<string>>(
     () => new Set(),
@@ -103,7 +115,10 @@ export default function Home() {
     return () => clearTimeout(wakeTimer);
   }, []);
 
-  const loadItems = useCallback(async (newItemNames: string[] = []) => {
+  const loadItems = useCallback(async (
+    newItemNames: string[] = [],
+    playScribbleForAddedItems = true,
+  ) => {
     setIsLoading(true);
 
     const { data, error } = await supabase
@@ -129,7 +144,7 @@ export default function Home() {
             .map((item) => item.id),
         );
         setNewItemIds(addedIds);
-        if (addedIds.size > 0) {
+        if (addedIds.size > 0 && playScribbleForAddedItems) {
           playScribble();
         }
         if (animationTimerRef.current) {
@@ -162,7 +177,6 @@ export default function Home() {
 
     setIsCapturing(true);
     setErrorMessage(null);
-    setIsFlipped(false);
 
     try {
       const response = await fetch("/api/capture", {
@@ -177,11 +191,25 @@ export default function Home() {
 
       const responseData = (await response.json()) as {
         type?: unknown;
+        mode?: unknown;
+        categories?: unknown;
+        title?: unknown;
         answer?: unknown;
         items?: MutationResponseItem[];
       };
 
       if (responseData.type === "query" && typeof responseData.answer === "string") {
+        const isListQuery = responseData.mode === "list";
+        const categories =
+          isListQuery && Array.isArray(responseData.categories)
+            ? responseData.categories.filter(isCategory)
+            : [];
+        setBackListCategories(categories);
+        setBackListTitle(
+          isListQuery && typeof responseData.title === "string"
+            ? responseData.title
+            : "House answer",
+        );
         setQueryResponse(responseData.answer);
         playBoardFlip();
         setIsFlipped(true);
@@ -203,6 +231,30 @@ export default function Home() {
       setProcessingTranscript("");
     }
   }, [loadItems]);
+
+  async function addBackListItem() {
+    const itemName = backNewItemText.trim();
+    const category = backListCategories[0];
+
+    if (!itemName || !category) {
+      return;
+    }
+
+    setErrorMessage(null);
+    const { error } = await supabase.from("whiteboard_items").insert({
+      item_name: itemName,
+      category,
+    });
+
+    if (error) {
+      setErrorMessage("That item could not be added. Try again.");
+      return;
+    }
+
+    playScribble();
+    setBackNewItemText("");
+    await loadItems([itemName], false);
+  }
 
   function toggleVoiceInput() {
     playMarkerPop();
@@ -331,6 +383,9 @@ export default function Home() {
   }, []);
 
   const activeCapState = isListening || isWakeUpPop;
+  const backListItems = items.filter((item) =>
+    backListCategories.includes(item.category),
+  );
 
   return (
     <main className="min-h-screen bg-[#d9d4cb] px-4 py-6 text-slate-800 sm:px-6 sm:py-8">
@@ -469,23 +524,124 @@ export default function Home() {
               aria-label="Whiteboard response"
             >
               <div className="pointer-events-none absolute inset-0 opacity-30 [background-image:radial-gradient(rgba(255,255,255,0.22)_0.7px,transparent_0.7px)] [background-size:5px_5px]" />
-              <div className="relative flex h-full flex-col">
-                <div className="flex items-center justify-between border-b border-white/20 pb-3">
-                  <p className={`${caveat.className} text-3xl font-bold text-white/90`}>House answer</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playBoardFlip();
-                      setIsFlipped(false);
-                    }}
-                    className="rounded-lg border border-white/30 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-white/80 transition hover:bg-white/10"
-                  >
-                    Back to board
-                  </button>
+              <div className="relative flex h-full min-h-0 flex-col">
+                <div className="flex items-center justify-between gap-2 border-b border-white/20 pb-3">
+                  <p className={`${caveat.className} min-w-0 flex-1 truncate text-3xl font-bold text-white/90`}>
+                    {backListTitle}
+                  </p>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={toggleVoiceInput}
+                      disabled={isCapturing}
+                      aria-label={isListening ? "Stop voice input" : "Start voice input"}
+                      className="rounded-lg border border-white/30 p-2 text-white/80 transition hover:bg-white/10 disabled:opacity-50"
+                    >
+                      <svg
+                        className="h-4 w-4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"
+                        />
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M19 10v1a7 7 0 01-14 0v-1M12 18.5V23M8 23h8"
+                        />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playBoardFlip();
+                        setIsFlipped(false);
+                      }}
+                      className="rounded-lg border border-white/30 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-white/80 transition hover:bg-white/10"
+                    >
+                      Back to board
+                    </button>
+                  </div>
                 </div>
-                <p className={`${caveat.className} mt-8 whitespace-pre-wrap text-3xl leading-tight text-white/95`}>
-                  {queryResponse}
-                </p>
+                {backListCategories.length > 0 ? (
+                  <>
+                    <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
+                      {backListItems.length > 0 ? (
+                        <ul className="space-y-2">
+                          {backListItems.map((item) => {
+                            const isPendingDeletion = pendingDeletions.has(item.id);
+
+                            return (
+                              <li key={item.id}>
+                                <button
+                                  type="button"
+                                  aria-pressed={isPendingDeletion}
+                                  onClick={() => queueItemDeletion(item.id)}
+                                  className={`${caveat.className} flex w-full items-center gap-3 rounded-md px-2 py-1 text-left text-2xl leading-tight text-white/90 transition hover:bg-white/10 ${
+                                    isPendingDeletion
+                                      ? "opacity-50 line-through"
+                                      : ""
+                                  }`}
+                                >
+                                  <span
+                                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border border-white/60 ${
+                                      isPendingDeletion
+                                        ? "bg-white/20"
+                                        : "bg-transparent"
+                                    }`}
+                                    aria-hidden="true"
+                                  >
+                                    {isPendingDeletion ? "✓" : ""}
+                                  </span>
+                                  <span>{item.item_name}</span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : (
+                        <p className={`${caveat.className} text-2xl text-white/60`}>
+                          Nothing on this list yet.
+                        </p>
+                      )}
+                    </div>
+                    <form
+                      className="mt-3 flex shrink-0 gap-2 border-t border-white/20 pt-3"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void addBackListItem();
+                      }}
+                    >
+                      <label className="sr-only" htmlFor="back-list-item">
+                        New list item
+                      </label>
+                      <input
+                        id="back-list-item"
+                        value={backNewItemText}
+                        onChange={(event) => setBackNewItemText(event.target.value)}
+                        placeholder="Add an item..."
+                        className={`${caveat.className} min-w-0 flex-1 rounded-lg border border-white/20 bg-black/10 px-3 py-2 text-xl text-white placeholder:text-white/50 focus:outline-none focus:ring-2 focus:ring-white/40`}
+                      />
+                      <button
+                        type="submit"
+                        disabled={!backNewItemText.trim()}
+                        className="rounded-lg bg-white/15 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Add
+                      </button>
+                    </form>
+                  </>
+                ) : (
+                  <p className={`${caveat.className} mt-8 whitespace-pre-wrap text-3xl leading-tight text-white/95`}>
+                    {queryResponse}
+                  </p>
+                )}
               </div>
             </section>
           </div>
